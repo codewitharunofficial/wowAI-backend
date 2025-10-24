@@ -3,11 +3,10 @@ import cors from 'cors';
 import fs from 'fs';
 import { pipeline } from 'stream';
 import { promisify } from 'util';
-import { ElevenLabsClient } from '@elevenlabs/elevenlabs-js';
 import { OutputFormat } from '@elevenlabs/elevenlabs-js/api/index.js';
 import 'dotenv/config';
+import { elevenLabs } from './lib/ElevenLabsClient.js'
 
-const elevenLabs = new ElevenLabsClient({ apiKey: process.env.ELEVENLABS_API_KEY });
 const server = express();
 const port = 3000;
 
@@ -45,6 +44,23 @@ server.post('/api/tts', async (req, res) => {
         res.status(500).json({ error: err.message || 'An error occurred', success: false });
     }
 });
+
+
+server.get('/api/voices', async (req, res) => {
+    try {
+        const voices = await elevenLabs.voices.getShared({ pageSize: 20, pageNumber: 1 });
+
+        if (voices && voices.voices.length > 0) {
+            res.status(200).json({ voices: voices.voices, success: true });
+        } else {
+            res.status(404).json({ error: 'No voices found', success: false });
+        }
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).json({ error: 'Failed to retrieve voices', success: false });
+    }
+})
 
 server.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
