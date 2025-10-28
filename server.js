@@ -5,16 +5,18 @@ import { pipeline } from 'stream';
 import { promisify } from 'util';
 import { OutputFormat } from '@elevenlabs/elevenlabs-js/api/index.js';
 import 'dotenv/config';
-import { elevenLabs } from './lib/ElevenLabsClient.js'
+import { elevenLabs } from './lib/ElevenLabsClient.js';
+import multer from 'multer';
 
 const server = express();
 const port = 3000;
 
 server.use(cors());
 server.use(express.json());
+const upload = multer({ dest: 'uploads/' });
 
 server.post('/api/tts', async (req, res) => {
-    const { text } = req.body;
+    const { text, language } = req.body;
     const voiceId = 'JBFqnCBsd6RMkjVDRZzb'; // Default voice
 
     if (!text) {
@@ -29,7 +31,7 @@ server.post('/api/tts', async (req, res) => {
             OutputFormat: OutputFormat.MP3,
             stability: 0.75,
             similarityBoost: 0.75,
-            languageCode: 'en',
+            languageCode: language,
         });
 
         // Set proper headers for MP3 streaming
@@ -48,7 +50,8 @@ server.post('/api/tts', async (req, res) => {
 
 server.get('/api/voices', async (req, res) => {
     try {
-        const voices = await elevenLabs.voices.getShared({ pageSize: 20, pageNumber: 1 });
+        const page = req.query.page || 1;
+        const voices = await elevenLabs.voices.getShared({ pageSize: 20, pageNumber: page });
 
         if (voices && voices.voices.length > 0) {
             res.status(200).json({ voices: voices.voices, success: true });
@@ -59,6 +62,40 @@ server.get('/api/voices', async (req, res) => {
     } catch (error) {
         console.log(error);
         res.status(500).json({ error: 'Failed to retrieve voices', success: false });
+    }
+});
+
+server.get('/api/models', async (req, res) => {
+    try {
+        const models = await elevenLabs.models.list();
+
+        if (models ) {
+            res.status(200).json({ models: models, success: true });
+        } else {
+            res.status(404).json({ error: 'No voices found', success: false });
+        }
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).json({ error: 'Failed to retrieve Models', success: false });
+    }
+});
+
+
+server.post('/api/stt', upload.single('audio'), async (req, res) => {
+    try {
+        const { audioFilePath } = req.file;
+        if (!audioFilePath) {
+            return res.status(400).json({ error: 'audioFilePath is required', success: false });
+        }
+
+        const transcription = await elevenLabs.speechToText.convert({ file: audioFilePath, languageCode: 'hi' });
+
+        console.log(transcription.text);
+        res.status(200).json({ transcription: transcription.text, success: true });
+    } catch (error) {
+        console.log(error);
+        res.status(500).json({ error: 'Failed to transcribe audio', success: false });
     }
 })
 
