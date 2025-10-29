@@ -7,12 +7,15 @@ import { OutputFormat } from '@elevenlabs/elevenlabs-js/api/index.js';
 import 'dotenv/config';
 import { elevenLabs } from './lib/ElevenLabsClient.js';
 import multer from 'multer';
+import connectToDB from './lib/MongoDb.js';
 
 const server = express();
 const port = 3000;
 
 server.use(cors());
 server.use(express.json());
+
+connectToDB();
 const upload = multer({ dest: 'uploads/' });
 
 server.post('/api/tts', async (req, res) => {
