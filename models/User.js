@@ -8,13 +8,13 @@ const UserSchema = new mongoose.Schema({
     },
     profile: {
         type: String,
-        required: true
+        required: false
     },
     email: {
         type: String,
         required: true,
         unique: true,
     }
-}, {timestamps: true});
+}, { timestamps: true });
 
 export default mongoose.model('User', UserSchema);

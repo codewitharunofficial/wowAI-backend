@@ -8,6 +8,9 @@ import 'dotenv/config';
 import { elevenLabs } from './lib/ElevenLabsClient.js';
 import multer from 'multer';
 import connectToDB from './lib/MongoDb.js';
+import Otp from './models/Otp.js';
+import { sendOtpMail } from './lib/Mailer.js';
+import User from './models/User.js';
 
 const server = express();
 const port = 3000;
@@ -17,6 +20,72 @@ server.use(express.json());
 
 connectToDB();
 const upload = multer({ dest: 'uploads/' });
+
+
+function generateOtp() {
+    return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+const OTP_EXPIRY = 1 * 60 * 1000;
+
+
+server.post("/api/send-otp", async (req, res) => {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ message: "Email required" });
+
+    console.log(email);
+
+    try {
+        const otp = generateOtp();
+        const expiresAt = new Date(Date.now() + OTP_EXPIRY);
+
+        await Otp.deleteMany({ email }); // remove old OTPs
+        await Otp.create({ email, otp, expiresAt });
+
+        await sendOtpMail(email, otp);
+
+        res.json({ success: true, message: "OTP sent successfully" });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: "Failed to send OTP" });
+    }
+});
+
+server.post("/api/verify-otp", async (req, res) => {
+    const { email, otp } = req.body;
+    if (!email || !otp)
+        return res.status(400).json({ message: "Email and OTP required" });
+
+    try {
+        const record = await Otp.findOne({ email, otp });
+
+        if (!record)
+            return res.status(400).json({ success: false, message: "Invalid OTP" });
+
+        if (record.expiresAt < new Date()) {
+            await Otp.deleteMany({ email });
+            return res.status(400).json({ success: false, message: "OTP expired" });
+        }
+
+        await Otp.deleteMany({ email });
+
+        const user = await User.findOne({ email: email });
+
+        if (!user) {
+            const newUser = new User({ email: email, name: email.split('@')[0] });
+            await newUser.save();
+            res.json({ success: true, message: "OTP verified successfully", user: newUser });
+        } else {
+
+            res.json({ success: true, message: "OTP verified successfully", user: user });
+        }
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: "Verification failed" });
+    }
+});
+
 
 server.post('/api/tts', async (req, res) => {
     const { text, language } = req.body;
@@ -72,7 +141,7 @@ server.get('/api/models', async (req, res) => {
     try {
         const models = await elevenLabs.models.list();
 
-        if (models ) {
+        if (models) {
             res.status(200).json({ models: models, success: true });
         } else {
             res.status(404).json({ error: 'No voices found', success: false });
