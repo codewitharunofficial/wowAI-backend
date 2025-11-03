@@ -3,7 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import { pipeline } from 'stream';
 import { promisify } from 'util';
-import { OutputFormat } from '@elevenlabs/elevenlabs-js/api/index.js';
+import { OutputFormat, user } from '@elevenlabs/elevenlabs-js/api/index.js';
 import 'dotenv/config';
 import { elevenLabs } from './lib/ElevenLabsClient.js';
 import multer from 'multer';
@@ -11,6 +11,8 @@ import connectToDB from './lib/MongoDb.js';
 import Otp from './models/Otp.js';
 import { sendOtpMail } from './lib/Mailer.js';
 import User from './models/User.js';
+import Chat from './models/Chat.js';
+import Message from './models/Message.js';
 
 const server = express();
 const port = 3000;
@@ -116,6 +118,46 @@ server.post('/api/tts', async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: err.message || 'An error occurred', success: false });
+    }
+});
+
+
+server.post('/api/create-chat', async (req, res) => {
+    try {
+        const { userId } = req.params;
+
+        const ifChatExists = await Chat.findById(userId);
+
+        if (ifChatExists) {
+            res.status(200).send({ success: true, message: "Chat found in DB", chat: ifChatExists });
+        } else {
+            const newChat = new Chat({ userId: userId });
+            res.status(201).send({ success: true, message: "Chat found is created", chat: newChat });
+        }
+    } catch (error) {
+        console.log(error);
+        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error })
+    }
+});
+
+server.fetch('/api/fetch-chat', async (req, res) => {
+    try {
+        const { chatId } = req.params;
+        if (!chatId) {
+            return res.status(400).send({ success: false, message: "Chat ID is required" });
+        }
+
+        const chat = await Message.find({ chatId: chatId });
+
+        if (chat.length > 0) {
+            res.status(200).send({ success: true, message: "Chat Fecthed Successfuly", chat: chat });
+        } else {
+            res.status(500).send({ success: false, message: "Something ", error: error });
+        }
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error });
     }
 });
 
