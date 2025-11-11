@@ -7,8 +7,8 @@ const UserSchema = new mongoose.Schema({
         required: true
     },
     profile: {
-        type: String,
-        required: false
+        data: Buffer,
+        contentType: String
     },
     email: {
         type: String,

@@ -6,22 +6,37 @@ import { promisify } from 'util';
 import { OutputFormat, user } from '@elevenlabs/elevenlabs-js/api/index.js';
 import 'dotenv/config';
 import { elevenLabs } from './lib/ElevenLabsClient.js';
-import multer from 'multer';
+// import multer from 'multer';
 import connectToDB from './lib/MongoDb.js';
 import Otp from './models/Otp.js';
 import { sendOtpMail } from './lib/Mailer.js';
 import User from './models/User.js';
 import Chat from './models/Chat.js';
 import Message from './models/Message.js';
+import { Server } from 'socket.io';
+import { createServer } from 'http';
+import ExpressFormidable from 'express-formidable';
+import { profile } from 'console';
 
 const server = express();
 const port = 3000;
 
+
+const httpServer = createServer(server);
+
+const io = new Server(httpServer, { cors: { origin: "*" }, });
+
 server.use(cors());
 server.use(express.json());
+// server.use(ExpressFormidable({ keepExtensions: true }));
 
 connectToDB();
-const upload = multer({ dest: 'uploads/' });
+// const upload = multer({
+//     dest: 'uploads/', limits: {
+//         files: 1,
+//         fileSize: 50 * 1024 * 1024
+//     }
+// });
 
 
 function generateOtp() {
@@ -29,6 +44,19 @@ function generateOtp() {
 }
 
 const OTP_EXPIRY = 1 * 60 * 1000;
+
+
+//Sockets
+//--------------------------------------------------------------------------------------------------------------
+
+
+io.on('connected', (socket) => {
+    console.log(socket?.id)
+});
+
+
+//Auth Endpoints
+//--------------------------------------------------------------------------------------------------------------
 
 
 server.post("/api/send-otp", async (req, res) => {
@@ -76,10 +104,10 @@ server.post("/api/verify-otp", async (req, res) => {
         if (!user) {
             const newUser = new User({ email: email, name: email.split('@')[0] });
             await newUser.save();
-            res.json({ success: true, message: "OTP verified successfully", user: newUser });
+            res.json({ success: true, message: "OTP verified successfully", user: { ...newUser, haveProfile: newUser?.profile?.data ? true : false, profile: undefined } });
         } else {
 
-            res.json({ success: true, message: "OTP verified successfully", user: user });
+            res.json({ success: true, message: "OTP verified successfully", user: { ...user, haveProfile: user?.profile?.data ? true : false, profile: undefined } });
         }
 
     } catch (error) {
@@ -87,6 +115,58 @@ server.post("/api/verify-otp", async (req, res) => {
         res.status(500).json({ message: "Verification failed" });
     }
 });
+
+
+//User Endpoints
+//-------------------------------------------------------------------------------------------------------------
+
+
+server.post('/api/user/photo/:userId', ExpressFormidable(), async (req, res) => {
+    try {
+        const { photo } = req.files;
+        const userId = req?.params?.userId || undefined
+
+        if (!photo || !userId) return res.status(400).send({ success: false, message: "Photo is Required" });
+
+        const user = await User.findById(userId);
+
+        if (user && photo) {
+            user.profile.contentType = photo.type;
+            user.profile.data = fs.readFileSync(photo.path);
+        }
+
+        await user.save();
+        console.log(user);
+        res.status(200).send({ success: true, message: "Photo Updated Successfully" });
+
+    } catch (error) {
+        console.log(error);
+    }
+});
+
+server.get('/api/profile/:id', async (req, res) => {
+    try {
+        console.log(req.params.id)
+        const user = await User.findById(req.params.id).select("profile");
+
+        if (user.profile.data) {
+            res.set("Content-type", user.profile.contentType);
+            res.status(200).send(user.profile.data);
+        }
+
+    } catch (error) {
+        console.log(error)
+        res.status(500).send({
+            success: false,
+            message: "Error while getting the user's Photo"
+        })
+    }
+})
+
+
+// AI Endpoints
+//--------------------------------------------------------------------------------------------------------------
+
 
 
 server.post('/api/tts', async (req, res) => {
@@ -120,47 +200,6 @@ server.post('/api/tts', async (req, res) => {
         res.status(500).json({ error: err.message || 'An error occurred', success: false });
     }
 });
-
-
-server.post('/api/create-chat', async (req, res) => {
-    try {
-        const { userId } = req.params;
-
-        const ifChatExists = await Chat.findById(userId);
-
-        if (ifChatExists) {
-            res.status(200).send({ success: true, message: "Chat found in DB", chat: ifChatExists });
-        } else {
-            const newChat = new Chat({ userId: userId });
-            res.status(201).send({ success: true, message: "Chat found is created", chat: newChat });
-        }
-    } catch (error) {
-        console.log(error);
-        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error })
-    }
-});
-
-server.fetch('/api/fetch-chat', async (req, res) => {
-    try {
-        const { chatId } = req.params;
-        if (!chatId) {
-            return res.status(400).send({ success: false, message: "Chat ID is required" });
-        }
-
-        const chat = await Message.find({ chatId: chatId });
-
-        if (chat.length > 0) {
-            res.status(200).send({ success: true, message: "Chat Fecthed Successfuly", chat: chat });
-        } else {
-            res.status(500).send({ success: false, message: "Something ", error: error });
-        }
-
-    } catch (error) {
-        console.log(error);
-        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error });
-    }
-});
-
 
 server.get('/api/voices', async (req, res) => {
     try {
@@ -196,7 +235,7 @@ server.get('/api/models', async (req, res) => {
 });
 
 
-server.post('/api/stt', upload.single('audio'), async (req, res) => {
+server.post('/api/stt', async (req, res) => {
     try {
         const { audioFilePath } = req.file;
         if (!audioFilePath) {
@@ -211,7 +250,88 @@ server.post('/api/stt', upload.single('audio'), async (req, res) => {
         console.log(error);
         res.status(500).json({ error: 'Failed to transcribe audio', success: false });
     }
+});
+
+
+//Chat Endpoints
+//-----------------------------------------------------------------------------------------------------------------------------------------
+
+server.post('/api/create-chat', async (req, res) => {
+    try {
+        const { userId, title } = req.params;
+
+        if (!userId || !title) return res.status(400).send({ success: false, message: 'userId and title are reuired' });
+
+        const newChat = new Chat({ userId: userId, title: title });
+        res.status(201).send({ success: true, message: "Chat found is created", chat: newChat });
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error })
+    }
+});
+
+
+server.post('/api/push-message', async (req, res) => {
+    try {
+        const { message } = req.body;
+        if (!message) return res.status(400).send({ success: false, message: 'message are required' });
+
+        const newMsg = new Message({ ...message });
+        await newMsg.save();
+
+        const allMessages = await Message.find({ chatId: message?.chatId });
+
+        if (allMessages && allMessages?.length > 0) {
+            res.status(200).send({ success: true, message: "Chat pushed successfully", messages: allMessages });
+        } else {
+            res.status(200).send({ success: true, message: "Chat pushed successfully", messages: [] });
+        }
+
+    } catch (error) {
+        console.log(error);
+    }
 })
+
+server.get('/api/fetch-chat', async (req, res) => {
+    try {
+        const { chatId } = req.params;
+        if (!chatId) {
+            return res.status(400).send({ success: false, message: "Chat ID is required" });
+        }
+
+        const chat = await Message.find({ chatId: chatId });
+
+        if (chat.length > 0) {
+            res.status(200).send({ success: true, message: "Chat Fecthed Successfuly", chat: chat });
+        } else {
+            res.status(500).send({ success: false, message: "Something ", error: error });
+        }
+
+    } catch (error) {
+        console.log(error);
+        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error });
+    }
+});
+
+
+server.get('/api/get-all-chats', async (req, res) => {
+    try {
+        const { userId } = req.params;
+
+        if (!userId) return res.status(400).send({ success: false, message: "UserId is Required" });
+
+        const chats = await Chat.find({ userId: userId });
+
+        return res.status(200).send({ success: true, message: "Chats Fetched Successfully", chats: chats })
+
+    } catch (error) {
+        console.log(error);
+        return res.status(500).send({ success: false, message: "Something went wrong", error: error });
+    }
+});
+
+
 
 server.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
