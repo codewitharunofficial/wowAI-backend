@@ -16,7 +16,6 @@ import Message from './models/Message.js';
 import { Server } from 'socket.io';
 import { createServer } from 'http';
 import ExpressFormidable from 'express-formidable';
-import { profile } from 'console';
 
 const server = express();
 const port = 3000;
@@ -28,15 +27,8 @@ const io = new Server(httpServer, { cors: { origin: "*" }, });
 
 server.use(cors());
 server.use(express.json());
-// server.use(ExpressFormidable({ keepExtensions: true }));
 
 connectToDB();
-// const upload = multer({
-//     dest: 'uploads/', limits: {
-//         files: 1,
-//         fileSize: 50 * 1024 * 1024
-//     }
-// });
 
 
 function generateOtp() {
@@ -50,8 +42,82 @@ const OTP_EXPIRY = 1 * 60 * 1000;
 //--------------------------------------------------------------------------------------------------------------
 
 
-io.on('connected', (socket) => {
-    console.log(socket?.id)
+io.on('connection', (socket) => {
+    socket.emit('connected', { data: 'hello' });
+    socket.on('isLogged', async ({ isLogged }) => {
+        console.log(isLogged);
+    });
+
+    socket.on('send-otp', async ({ email }) => {
+        try {
+            const otp = generateOtp();
+            const expiresAt = new Date(Date.now() + OTP_EXPIRY);
+
+            await Otp.deleteMany({ email }); // remove old OTPs
+            await Otp.create({ email, otp, expiresAt });
+
+            await sendOtpMail(email, otp);
+
+            socket.emit('otp-sent', {});
+        } catch (error) {
+            console.error(error);
+            socket.emit('failed-to-send-otp', {})
+        }
+    });
+
+
+    socket.on('verify-otp', async ({ email, otp }) => {
+        try {
+            const record = await Otp.findOne({ email, otp });
+
+            if (record?.expiresAt < new Date()) {
+                await Otp.deleteMany({ email });
+                socket.emit('otp-expired', {});
+            }
+
+            await Otp.deleteMany({ email });
+
+            const user = await User.findOne({ email: email }).select("-photo");
+
+            if (!user) {
+                const newUser = new User({ email: email, name: email.split('@')[0] });
+                await newUser.save();
+                socket.emit('otp-verified', { success: true, message: "OTP verified successfully", user: newUser });
+            } else {
+                socket.emit('otp-verified', { success: true, message: "OTP verified successfully", user: user });
+            }
+
+        } catch (error) {
+            console.error(error);
+            socket.emit('otp-verification-failed', { message: "Verification failed" });
+        }
+    });
+
+
+    socket.on('upload-profile-photo', async ({ photo, userId }) => {
+        try {
+
+            console.log(photo, userId);
+
+            const buffer = Buffer.from(photo.data, 'base64')
+
+            const user = await User.findById(userId);
+
+            if (user && photo) {
+                user.profile.contentType = photo.type;
+                user.profile.data = buffer;
+                user.hasProfilePic = true
+            }
+
+            await user.save();
+            console.log(user);
+            socket.emit('photo-uploaded', { success: true, message: "Photo Updated Successfully" });
+
+        } catch (error) {
+            console.log(error);
+            socket.emit('photo-upload-failed', { success: false, message: "Photo Upload Failed" });
+        }
+    })
 });
 
 
@@ -59,62 +125,62 @@ io.on('connected', (socket) => {
 //--------------------------------------------------------------------------------------------------------------
 
 
-server.post("/api/send-otp", async (req, res) => {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ message: "Email required" });
+// server.post("/api/send-otp", async (req, res) => {
+//     const { email } = req.body;
+//     if (!email) return res.status(400).json({ message: "Email required" });
 
-    console.log(email);
+//     console.log(email);
 
-    try {
-        const otp = generateOtp();
-        const expiresAt = new Date(Date.now() + OTP_EXPIRY);
+//     try {
+//         const otp = generateOtp();
+//         const expiresAt = new Date(Date.now() + OTP_EXPIRY);
 
-        await Otp.deleteMany({ email }); // remove old OTPs
-        await Otp.create({ email, otp, expiresAt });
+//         await Otp.deleteMany({ email }); // remove old OTPs
+//         await Otp.create({ email, otp, expiresAt });
 
-        await sendOtpMail(email, otp);
+//         await sendOtpMail(email, otp);
 
-        res.json({ success: true, message: "OTP sent successfully" });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: "Failed to send OTP" });
-    }
-});
+//         res.json({ success: true, message: "OTP sent successfully" });
+//     } catch (error) {
+//         console.error(error);
+//         res.status(500).json({ message: "Failed to send OTP" });
+//     }
+// });
 
-server.post("/api/verify-otp", async (req, res) => {
-    const { email, otp } = req.body;
-    if (!email || !otp)
-        return res.status(400).json({ message: "Email and OTP required" });
+// server.post("/api/verify-otp", async (req, res) => {
+//     const { email, otp } = req.body;
+//     if (!email || !otp)
+//         return res.status(400).json({ message: "Email and OTP required" });
 
-    try {
-        const record = await Otp.findOne({ email, otp });
+//     try {
+//         const record = await Otp.findOne({ email, otp });
 
-        if (!record)
-            return res.status(400).json({ success: false, message: "Invalid OTP" });
+//         if (!record)
+//             return res.status(400).json({ success: false, message: "Invalid OTP" });
 
-        if (record.expiresAt < new Date()) {
-            await Otp.deleteMany({ email });
-            return res.status(400).json({ success: false, message: "OTP expired" });
-        }
+//         if (record.expiresAt < new Date()) {
+//             await Otp.deleteMany({ email });
+//             return res.status(400).json({ success: false, message: "OTP expired" });
+//         }
 
-        await Otp.deleteMany({ email });
+//         await Otp.deleteMany({ email });
 
-        const user = await User.findOne({ email: email });
+//         const user = await User.findOne({ email: email });
 
-        if (!user) {
-            const newUser = new User({ email: email, name: email.split('@')[0] });
-            await newUser.save();
-            res.json({ success: true, message: "OTP verified successfully", user: { ...newUser, haveProfile: newUser?.profile?.data ? true : false, profile: undefined } });
-        } else {
+//         if (!user) {
+//             const newUser = new User({ email: email, name: email.split('@')[0] });
+//             await newUser.save();
+//             res.json({ success: true, message: "OTP verified successfully", user: { ...newUser, haveProfile: newUser?.profile?.data ? true : false, profile: undefined } });
+//         } else {
 
-            res.json({ success: true, message: "OTP verified successfully", user: { ...user, haveProfile: user?.profile?.data ? true : false, profile: undefined } });
-        }
+//             res.json({ success: true, message: "OTP verified successfully", user: { ...user, haveProfile: user?.profile?.data ? true : false, profile: undefined } });
+//         }
 
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: "Verification failed" });
-    }
-});
+//     } catch (error) {
+//         console.error(error);
+//         res.status(500).json({ message: "Verification failed" });
+//     }
+// });
 
 
 //User Endpoints
@@ -333,6 +399,6 @@ server.get('/api/get-all-chats', async (req, res) => {
 
 
 
-server.listen(port, () => {
+httpServer.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
 });

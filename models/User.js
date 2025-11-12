@@ -14,6 +14,10 @@ const UserSchema = new mongoose.Schema({
         type: String,
         required: true,
         unique: true,
+    },
+    hasProfilePic: {
+        type: Boolean,
+        default: false
     }
 }, { timestamps: true });
 
