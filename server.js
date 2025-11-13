@@ -48,6 +48,10 @@ io.on('connection', (socket) => {
         console.log(isLogged);
     });
 
+    //Auth Endpoints
+    //--------------------------------------------------------------------------------------------------------------
+
+
     socket.on('send-otp', async ({ email }) => {
         try {
             const otp = generateOtp();
@@ -93,101 +97,63 @@ io.on('connection', (socket) => {
         }
     });
 
-
-    socket.on('upload-profile-photo', async ({ photo, userId }) => {
+    socket.on('create-chat', async ({ userId, title }) => {
         try {
-
-            console.log(photo, userId);
-
-            const buffer = Buffer.from(photo.data, 'base64')
-
-            const user = await User.findById(userId);
-
-            if (user && photo) {
-                user.profile.contentType = photo.type;
-                user.profile.data = buffer;
-                user.hasProfilePic = true
-            }
-
-            await user.save();
-            console.log(user);
-            socket.emit('photo-uploaded', { success: true, message: "Photo Updated Successfully" });
+            const newChat = new Chat({ userId: userId, title: title });
+            socket.emit('chat-created', { success: true, message: "Chat found is created", chat: newChat });
 
         } catch (error) {
             console.log(error);
-            socket.emit('photo-upload-failed', { success: false, message: "Photo Upload Failed" });
+            socket.emit('chat-creation-failed', { success: false, message: "Something went wriong while creating chat", error: error })
+        }
+    });
+
+
+    socket.on('fetch-chat', async ({ chatId }) => {
+        try {
+            const chat = await Message.find({ chatId: chatId });
+
+            if (chat.length > 0) {
+                socket.emit('chat-fetched', { success: true, message: "Chat Fecthed Successfuly", chat: chat });
+            } else {
+                socket.emit('cha-fetch-failed', { success: false, message: "Something ", error: error });
+            }
+
+        } catch (error) {
+            console.log(error);
+            socket.emit('error-fetching-chat', { success: false, message: "Something went wriong while creating chat", error: error });
+        }
+    });
+
+
+    socket.on('push-message', async ({ message }) => {
+        try {
+
+            const newMsg = new Message({ ...message });
+            await newMsg.save();
+
+            const allMessages = await Message.find({ chatId: message?.chatId });
+
+            if (allMessages && allMessages?.length > 0) {
+                socket.emit('message-pushed', { success: true, message: "Chat pushed successfully", messages: allMessages });
+            } else {
+                socket.emit('message-pushed', { success: true, message: "Chat pushed successfully", messages: [] });
+            }
+
+        } catch (error) {
+            console.log(error);
         }
     })
 });
 
 
-//Auth Endpoints
-//--------------------------------------------------------------------------------------------------------------
 
 
-// server.post("/api/send-otp", async (req, res) => {
-//     const { email } = req.body;
-//     if (!email) return res.status(400).json({ message: "Email required" });
-
-//     console.log(email);
-
-//     try {
-//         const otp = generateOtp();
-//         const expiresAt = new Date(Date.now() + OTP_EXPIRY);
-
-//         await Otp.deleteMany({ email }); // remove old OTPs
-//         await Otp.create({ email, otp, expiresAt });
-
-//         await sendOtpMail(email, otp);
-
-//         res.json({ success: true, message: "OTP sent successfully" });
-//     } catch (error) {
-//         console.error(error);
-//         res.status(500).json({ message: "Failed to send OTP" });
-//     }
-// });
-
-// server.post("/api/verify-otp", async (req, res) => {
-//     const { email, otp } = req.body;
-//     if (!email || !otp)
-//         return res.status(400).json({ message: "Email and OTP required" });
-
-//     try {
-//         const record = await Otp.findOne({ email, otp });
-
-//         if (!record)
-//             return res.status(400).json({ success: false, message: "Invalid OTP" });
-
-//         if (record.expiresAt < new Date()) {
-//             await Otp.deleteMany({ email });
-//             return res.status(400).json({ success: false, message: "OTP expired" });
-//         }
-
-//         await Otp.deleteMany({ email });
-
-//         const user = await User.findOne({ email: email });
-
-//         if (!user) {
-//             const newUser = new User({ email: email, name: email.split('@')[0] });
-//             await newUser.save();
-//             res.json({ success: true, message: "OTP verified successfully", user: { ...newUser, haveProfile: newUser?.profile?.data ? true : false, profile: undefined } });
-//         } else {
-
-//             res.json({ success: true, message: "OTP verified successfully", user: { ...user, haveProfile: user?.profile?.data ? true : false, profile: undefined } });
-//         }
-
-//     } catch (error) {
-//         console.error(error);
-//         res.status(500).json({ message: "Verification failed" });
-//     }
-// });
-
-
-//User Endpoints
-//-------------------------------------------------------------------------------------------------------------
 
 
 server.post('/api/user/photo/:userId', ExpressFormidable(), async (req, res) => {
+
+    // console.log(req);
     try {
         const { photo } = req.files;
         const userId = req?.params?.userId || undefined
@@ -199,11 +165,12 @@ server.post('/api/user/photo/:userId', ExpressFormidable(), async (req, res) => 
         if (user && photo) {
             user.profile.contentType = photo.type;
             user.profile.data = fs.readFileSync(photo.path);
+            user.hasProfilePic = true;
         }
 
         await user.save();
-        console.log(user);
-        res.status(200).send({ success: true, message: "Photo Updated Successfully" });
+        // console.log(user);
+        res.status(200).send({ success: true, message: "Photo Updated Successfully", });
 
     } catch (error) {
         console.log(error);
