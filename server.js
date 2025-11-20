@@ -38,18 +38,11 @@ function generateOtp() {
 const OTP_EXPIRY = 1 * 60 * 1000;
 
 
-//Sockets
-//--------------------------------------------------------------------------------------------------------------
-
-
 io.on('connection', (socket) => {
     socket.emit('connected', { data: 'hello' });
     socket.on('isLogged', async ({ isLogged }) => {
         console.log(isLogged);
     });
-
-    //Auth Endpoints
-    //--------------------------------------------------------------------------------------------------------------
 
 
     socket.on('send-otp', async ({ email }) => {
@@ -96,6 +89,9 @@ io.on('connection', (socket) => {
             socket.emit('otp-verification-failed', { message: "Verification failed" });
         }
     });
+
+    //Chat Endpoints
+    //-----------------------------------------------------------------------------------------------------------------------------------------
 
     socket.on('create-chat', async ({ userId, title }) => {
         try {
@@ -288,64 +284,6 @@ server.post('/api/stt', async (req, res) => {
 
 //Chat Endpoints
 //-----------------------------------------------------------------------------------------------------------------------------------------
-
-server.post('/api/create-chat', async (req, res) => {
-    try {
-        const { userId, title } = req.params;
-
-        if (!userId || !title) return res.status(400).send({ success: false, message: 'userId and title are reuired' });
-
-        const newChat = new Chat({ userId: userId, title: title });
-        res.status(201).send({ success: true, message: "Chat found is created", chat: newChat });
-
-    } catch (error) {
-        console.log(error);
-        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error })
-    }
-});
-
-
-server.post('/api/push-message', async (req, res) => {
-    try {
-        const { message } = req.body;
-        if (!message) return res.status(400).send({ success: false, message: 'message are required' });
-
-        const newMsg = new Message({ ...message });
-        await newMsg.save();
-
-        const allMessages = await Message.find({ chatId: message?.chatId });
-
-        if (allMessages && allMessages?.length > 0) {
-            res.status(200).send({ success: true, message: "Chat pushed successfully", messages: allMessages });
-        } else {
-            res.status(200).send({ success: true, message: "Chat pushed successfully", messages: [] });
-        }
-
-    } catch (error) {
-        console.log(error);
-    }
-})
-
-server.get('/api/fetch-chat', async (req, res) => {
-    try {
-        const { chatId } = req.params;
-        if (!chatId) {
-            return res.status(400).send({ success: false, message: "Chat ID is required" });
-        }
-
-        const chat = await Message.find({ chatId: chatId });
-
-        if (chat.length > 0) {
-            res.status(200).send({ success: true, message: "Chat Fecthed Successfuly", chat: chat });
-        } else {
-            res.status(500).send({ success: false, message: "Something ", error: error });
-        }
-
-    } catch (error) {
-        console.log(error);
-        res.status(500).send({ success: false, message: "Something went wriong while creating chat", error: error });
-    }
-});
 
 
 server.get('/api/get-all-chats', async (req, res) => {
